@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>הגהה סתם</title>
+<style>
+:root{--bg:#f3f6f8;--card:#fff;--text:#17232d;--line:#cdd8df;--accent:#14636b;--on:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#101a20;--card:#18252d;--text:#e8eff2;--line:#30434e;--accent:#6cc7c4;--on:#0d1b1d;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
+h1{font-size:1.25rem;margin:0}
+button{font:inherit;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--text);cursor:pointer}
+.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}
+#login{max-width:340px;margin:60px auto;padding:0 20px;display:grid;gap:12px}
+input{font:inherit;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--text)}
+#course{display:grid;grid-template-columns:2fr 1fr;gap:20px;max-width:1100px;margin:auto;padding:20px}
+iframe{width:100%;border:0;background:#000;aspect-ratio:16/9;border-radius:8px}
+#list{display:grid;gap:8px;align-content:start}
+#list button{text-align:left}
+#list button[aria-current=true]{border-color:var(--accent);border-width:2px}
+[hidden]{display:none!important}
+@media(max-width:700px){#course{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1 lang="he" dir="rtl">הגהה סתם</h1><button id="out" hidden>Log out</button></header>
+
+<form id="login" hidden>
+  <h2>Student log in</h2>
+  <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+  <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+  <button class="primary">Log in</button>
+  <p id="msg" role="alert"></p>
+</form>
+
+<main id="course" hidden>
+  <section><iframe id="player" title="Lesson video" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe><h2 id="title"></h2></section>
+  <nav id="list" aria-label="Lessons"></nav>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// 1. Paste your two values from Supabase here
+const db = supabase.createClient("YOUR_PROJECT_URL", "YOUR_ANON_PUBLIC_KEY");
+const $ = id => document.getElementById(id);
+
+async function show() {
+  const { data: { session } } = await db.auth.getSession();
+  $("login").hidden = !!session;
+  $("course").hidden = $("out").hidden = !session;
+  if (!session) return;
+  const { data, error } = await db.from("lessons").select("*").order("position");
+  $("list").replaceChildren();
+  if (error || !data.length) { $("title").textContent = error ? "Could not load lessons. Refresh to try again." : "No lessons yet."; return; }
+  data.forEach(lesson => {
+    const b = document.createElement("button");
+    b.textContent = lesson.position + ". " + lesson.title;
+    b.onclick = () => play(lesson, b);
+    $("list").append(b);
+  });
+  play(data[0], $("list").firstChild);
+}
+
+async function play(lesson, button) {
+  for (const b of $("list").children) b.setAttribute("aria-current", b === button);
+  const { data, error } = await db.functions.invoke("play", { body: { id: lesson.id } });
+  $("title").textContent = error ? "This video could not be loaded." : lesson.title;
+  if (error) $("player").removeAttribute("src"); else $("player").src = data.url;
+}
+
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  $("msg").textContent = "";
+  const { error } = await db.auth.signInWithPassword({ email: $("email").value, password: $("password").value });
+  if (error) $("msg").textContent = "Could not log in. Check your email and password.";
+  else show();
+};
+$("out").onclick = async () => { await db.auth.signOut(); location.reload(); };
+show();
+</script>
+</body>
+</html>
